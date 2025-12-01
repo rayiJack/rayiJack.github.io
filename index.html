@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Photo Location Finder</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body { font-family: Arial, sans-serif; margin: 16px; max-width: 720px; }
+    #map { height: 320px; width: 100%; margin-top: 12px; display:none; }
+    #photoPreview { max-width: 100%; height: auto; margin-top: 12px; display:none; }
+    .note { color: #555; font-size: 14px; margin-top: 8px; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+</head>
+<body>
+  <h2>Photo Location Finder</h2>
+  <p>Upload a photo. The page tries to read time and GPS from the photo.</p>
+
+  <input type="file" id="photoInput" accept="image/*" />
+  <div class="note">If the photo has location info (GPS) it will show a map.</div>
+
+  <img id="photoPreview" alt="preview" />
+  <div id="info"></div>
+  <div id="map"></div>
+
+<script>
+const input = document.getElementById('photoInput');
+const info = document.getElementById('info');
+const photoPreview = document.getElementById('photoPreview');
+const mapDiv = document.getElementById('map');
+let map, marker;
+
+input.addEventListener('change', function() {
+  const file = this.files[0];
+  if (!file) return;
+  info.innerHTML = "Reading file...";
+
+  // show preview
+  const url = URL.createObjectURL(file);
+  photoPreview.src = url;
+  photoPreview.style.display = 'block';
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const arrayBuffer = e.target.result;
+    const exif = EXIF.readFromBinaryFile(arrayBuffer) || {};
+    let out = "";
+
+    // time
+    if (exif.DateTimeOriginal) {
+      out += "<b>Time:</b> " + exif.DateTimeOriginal + "<br>";
+    } else {
+      out += "<b>Time:</b> Not found in photo<br>";
+    }
+
+    // GPS
+    const latRef = exif.GPSLatitudeRef;
+    const lonRef = exif.GPSLongitudeRef;
+    const lat = exif.GPSLatitude;
+    const lon = exif.GPSLongitude;
+
+    if (lat && lon) {
+      // convert to decimal
+      function toDecimal(arr, ref){
+        const d = arr[0] + arr[1]/60 + arr[2]/3600;
+        return (ref === 'S' || ref === 'W') ? -d : d;
+      }
+      const latDec = toDecimal(lat, latRef);
+      const lonDec = toDecimal(lon, lonRef);
+      out += "<b>GPS:</b> " + latDec.toFixed(6) + ", " + lonDec.toFixed(6) + "<br>";
+
+      // show map
+      mapDiv.style.display = 'block';
+      if (!map) {
+        map = L.map('map').setView([latDec, lonDec], 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+      } else {
+        map.setView([latDec, lonDec], 13);
+        if (marker) marker.remove();
+      }
+      marker = L.marker([latDec, lonDec]).addTo(map);
+
+      // reverse geocode (get place name)
+      fetch("https://nominatim.openstreetmap.org/reverse?format=json&lat=" + latDec + "&lon=" + lonDec)
+      .then(r => r.json())
+      .then(data => {
+        out += "<b>Place:</b> " + (data.display_name || "Unknown") + "<br>";
+        info.innerHTML = out;
+      })
+      .catch(err => {
+        info.innerHTML = out + "<b>Place:</b> (cannot get place)";
+      });      
+
+    } else {
+      out += "<b>GPS:</b> Not found in photo<br>";
+      mapDiv.style.display = 'none';
+      info.innerHTML = out;
+    }
+  };
+  reader.readAsArrayBuffer(file);
+});
+</script>
+</body>
+</html>
